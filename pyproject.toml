@@ -1,0 +1,46 @@
+[project]
+name = "rag-base"
+version = "0.1.0"
+description = "Multi-tenant RAG-as-a-Service API"
+readme = "README.md"
+authors = [
+    { name = "Lakshay Maini", email = "62194911+lakshh07@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "boto3>=1.44.10",
+    "celery>=5.7.0",
+    "fastapi>=0.165.0",
+    "pydantic-settings>=2.16.3",
+    "qdrant-client>=1.20.0",
+    "redis>=8.2.0",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.pyright]
+include = ["app", "tests"]
+venvPath = "."
+venv = ".venv"

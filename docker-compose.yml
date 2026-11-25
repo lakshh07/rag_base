@@ -1,0 +1,62 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: rag_base
+      POSTGRES_PASSWORD: rag_base
+      POSTGRES_DB: rag_base
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag_base"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  seaweedfs:
+    # S3-compatible object storage for raw uploads. `weed mini` runs master, volume,
+    # filer and S3 gateway in one container -- fine for local dev.
+    image: chrislusf/seaweedfs:latest
+    restart: unless-stopped
+    command: ["mini", "-dir=/data", "-bucket=${S3_BUCKET:-ragbase-uploads}"]
+    ports:
+      - "8333:8333" # S3 API (your code / boto3 talks to this)
+      - "8888:8888" # filer UI (browse files in the browser)
+    environment:
+      # Admin S3 credentials; boto3 must use the same pair.
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-ragbase}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-ragbase-secret}
+    volumes:
+      - seaweedfs_data:/data
+  qdrant:
+    # Vector DB: stores chunk embeddings (dense + sparse/BM25) for hybrid search.
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    ports:
+      - "6333:6333" # REST API + web dashboard at http://localhost:6333/dashboard
+      - "6334:6334" # gRPC API (faster; qdrant-client can use it with prefer_grpc=True)
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+volumes:
+  redis_data:
+  pgdata:
+  seaweedfs_data:
+  qdrant_data:
