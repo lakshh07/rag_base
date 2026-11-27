@@ -1,8 +1,27 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
+from app.api.api_keys import router as api_keys_router
+from app.api.collections import router as collections_router
 from app.api.health import router as health_router
+from app.api.tenants import router as tenants_router
 from app.core.config import settings
+from app.services.errors import ConflictError, NotFoundError
 
 app = FastAPI(title=settings.app_name, debug=settings.debug)
 
+
+@app.exception_handler(NotFoundError)
+async def not_found_handler(_: Request, exc: NotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(ConflictError)
+async def conflict_handler(_: Request, exc: ConflictError) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
 app.include_router(health_router, tags=["Health"])
+app.include_router(tenants_router, prefix="/v1")
+app.include_router(api_keys_router, prefix="/v1")
+app.include_router(collections_router, prefix="/v1")

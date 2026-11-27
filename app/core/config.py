@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     app_name: str = "RAGBase"
     environment: Literal["local", "test", "production"] = "local"
     debug: bool = False
+    admin_api_key: SecretStr | None = None
 
     # --- Postgres (async driver: asyncpg) ---
     database_url: str = "postgresql+asyncpg://rag_base:rag_base@localhost:5432/rag_base"
