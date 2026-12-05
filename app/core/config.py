@@ -45,8 +45,16 @@ class Settings(BaseSettings):
     s3_bucket: str = "ragbase-uploads"
     s3_region: str = "us-east-1"
 
-    # --- LLM / embeddings (used from Phase 2) ---
+    # --- LLM / embeddings ---
     openai_api_key: SecretStr | None = None
+
+    # --- Ingestion ---
+    max_upload_bytes: int = 20 * 1024 * 1024  # 20MB
+    chunk_size: int = 1000  # characters
+    chunk_overlap: int = 200
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dim: int = 1536
+    qdrant_collection: str = "chunks"
 
 
 @lru_cache

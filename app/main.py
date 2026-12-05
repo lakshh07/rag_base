@@ -6,7 +6,12 @@ from app.api.collections import router as collections_router
 from app.api.health import router as health_router
 from app.api.tenants import router as tenants_router
 from app.core.config import settings
-from app.services.errors import ConflictError, NotFoundError
+from app.services.errors import (
+    ConflictError,
+    FileTooLargeError,
+    NotFoundError,
+    UnsupportedFileError,
+)
 
 app = FastAPI(title=settings.app_name, debug=settings.debug)
 
@@ -19,6 +24,16 @@ async def not_found_handler(_: Request, exc: NotFoundError) -> JSONResponse:
 @app.exception_handler(ConflictError)
 async def conflict_handler(_: Request, exc: ConflictError) -> JSONResponse:
     return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(UnsupportedFileError)
+async def unsupported_file_handler(_: Request, exc: UnsupportedFileError) -> JSONResponse:
+    return JSONResponse(status_code=415, content={"detail": str(exc)})
+
+
+@app.exception_handler(FileTooLargeError)
+async def file_too_large_handler(_: Request, exc: FileTooLargeError) -> JSONResponse:
+    return JSONResponse(status_code=413, content={"detail": str(exc)})
 
 
 app.include_router(health_router, tags=["Health"])

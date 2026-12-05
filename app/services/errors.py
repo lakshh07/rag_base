@@ -8,3 +8,11 @@ class NotFoundError(ServiceError):
 
 class ConflictError(ServiceError):
     pass
+
+
+class UnsupportedFileError(ServiceError):
+    pass
+
+
+class FileTooLargeError(ServiceError):
+    pass
