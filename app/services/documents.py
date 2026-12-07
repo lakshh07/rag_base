@@ -1,0 +1,96 @@
+import asyncio
+import hashlib
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.models import Document, DocumentStatus, IngestionJob
+from app.providers import parsers
+from app.services import storage
+from app.services.collections import get_collection
+from app.services.errors import FileTooLargeError, NotFoundError
+from app.workers.celery_app import INGEST_TASK, celery_app
+
+
+def _enqueue(job_id: uuid.UUID) -> None:
+    celery_app.send_task(INGEST_TASK, args=[str(job_id)])
+
+
+async def _find_by_hash(
+    session: AsyncSession, tenant_id: uuid.UUID, collection_id: uuid.UUID, content_hash: str
+) -> Document | None:
+    return await session.scalar(
+        select(Document).where(
+            Document.tenant_id == tenant_id,
+            Document.collection_id == collection_id,
+            Document.content_hash == content_hash,
+        )
+    )
+
+
+async def upload_document(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    collection_id: uuid.UUID,
+    filename: str,
+    content_type: str | None,
+    data: bytes,
+) -> tuple[Document, bool]:
+    """Returns (document, created). created = False means it was a duplicate"""
+    await get_collection(session, tenant_id, collection_id)  # 404 if not this tenants
+    if len(data) > settings.max_upload_bytes:
+        raise FileTooLargeError(f"Max upload size is {settings.max_upload_bytes} bytes")
+    if not data:
+        raise FileNotFoundError("File is empty")
+    mime = parsers.resolve_mine(filename, content_type)
+
+    content_hash = hashlib.sha256(data).hexdigest()
+    if existing := await _find_by_hash(session, tenant_id, collection_id, content_hash):
+        return existing, False
+
+    doc_id = uuid.uuid4()
+    key = storage.build_key(tenant_id, collection_id, doc_id)
+    doc = Document(
+        id=doc_id,
+        tenant_id=tenant_id,
+        collection_id=collection_id,
+        filename=filename,
+        mime_type=mime,
+        storage_key=key,
+        content_hash=content_hash,
+        status=DocumentStatus.QUEUED,
+    )
+    job = IngestionJob(tenant_id=tenant_id, document_id=doc_id, status=DocumentStatus.QUEUED)
+
+    await asyncio.to_thread(storage.put_object, key, data, mime)
+    session.add_all([doc, job])
+
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Same file uploaded twice at the same moment: the other request won.
+        await session.rollback()
+        await asyncio.to_thread(storage.delete_object, key)
+        existing = await _find_by_hash(session, tenant_id, collection_id, content_hash)
+        if existing is None:
+            raise
+        return existing, False
+
+    await session.refresh(doc)
+    _enqueue(job.id)  # AFTER commit, so the worker can see the rows
+    return doc, True
+
+
+async def get_document(
+    session: AsyncSession, tenant_id: uuid.UUID, document_id: uuid.UUID
+) -> Document:
+    doc = await session.scalar(
+        select(Document).where(Document.id == document_id, Document.tenant_id == tenant_id)
+    )
+    if doc is None:
+        raise NotFoundError("Document not found")
+
+    return doc
