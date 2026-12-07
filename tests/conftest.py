@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
@@ -13,6 +14,8 @@ from app.core.config import settings
 from app.core.db import Base, get_session
 from app.main import app
 from app.models import Tenant
+from app.services import documents as documents_service
+from app.services import storage
 from app.services.tenants import create_tenant
 
 TEST_DB_URL = make_url(settings.database_url).set(database="rag_base_test")
@@ -98,3 +101,19 @@ def make_tenant(
         return tenant, {"Authorization": f"Bearer {key}"}
 
     return _make
+
+
+@pytest.fixture
+def fake_storage(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
+    blobs: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "put_object", lambda key, data, ct: blobs.__setitem__(key, data))
+    monkeypatch.setattr(storage, "get_object", lambda key: blobs[key])
+    monkeypatch.setattr(storage, "delete_object", lambda key: blobs.pop(key, None))
+    return blobs
+
+
+@pytest.fixture
+def enqueued(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    jobs: list[uuid.UUID] = []
+    monkeypatch.setattr(documents_service, "_enqueue", jobs.append)
+    return jobs
