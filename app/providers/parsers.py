@@ -21,14 +21,14 @@ class ParsedPage:
     page: int | None  # 1-based for PDFs, None otherwise
 
 
-def resolve_mine(filename: str, given: str | None) -> str:
+def resolve_mime(filename: str, given: str | None) -> str:
     """Browsers send unreliable content-types, so trust the extension first"""
-    mine = _BY_EXTENSION.get(Path(filename).suffix.lower())
-    if mine is None and given in _BY_EXTENSION.values():
-        mine = given
-    if mine is None:
+    mime = _BY_EXTENSION.get(Path(filename).suffix.lower())
+    if mime is None and given in _BY_EXTENSION.values():
+        mime = given
+    if mime is None:
         raise UnsupportedFileError(f"Supported file types: {', '.join(_BY_EXTENSION.keys())}")
-    return mine
+    return mime
 
 
 def parse(data: bytes, mime_type: str) -> list[ParsedPage]:

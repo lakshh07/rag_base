@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +11,7 @@ from app.models import Document, DocumentStatus, IngestionJob
 from app.providers import parsers
 from app.services import storage
 from app.services.collections import get_collection
-from app.services.errors import FileTooLargeError, NotFoundError
+from app.services.errors import EmptyFileError, FileTooLargeError, NotFoundError
 from app.workers.celery_app import INGEST_TASK, celery_app
 
 
@@ -31,6 +31,31 @@ async def _find_by_hash(
     )
 
 
+async def _requeue(session: AsyncSession, doc: Document) -> tuple[Document, bool]:
+    """Re-upload of a failed file: give it a fresh job instead of returning the failure."""
+    # Conditional UPDATE: if two re-uploads race, only one flips FAILED -> QUEUED.
+    flipped = await session.scalar(
+        update(Document)
+        .where(
+            Document.id == doc.id,
+            Document.tenant_id == doc.tenant_id,
+            Document.status == DocumentStatus.FAILED,
+        )
+        .values(status=DocumentStatus.QUEUED, error=None)
+        .returning(Document.id)
+    )
+    if flipped is None:  # someone else already re-queued it
+        await session.refresh(doc)
+        return doc, False
+
+    job = IngestionJob(tenant_id=doc.tenant_id, document_id=doc.id, status=DocumentStatus.QUEUED)
+    session.add(job)
+    await session.commit()
+    await session.refresh(doc)
+    _enqueue(job.id)
+    return doc, True
+
+
 async def upload_document(
     session: AsyncSession,
     tenant_id: uuid.UUID,
@@ -44,11 +69,13 @@ async def upload_document(
     if len(data) > settings.max_upload_bytes:
         raise FileTooLargeError(f"Max upload size is {settings.max_upload_bytes} bytes")
     if not data:
-        raise FileNotFoundError("File is empty")
-    mime = parsers.resolve_mine(filename, content_type)
+        raise EmptyFileError("File is empty")
+    mime = parsers.resolve_mime(filename, content_type)
 
     content_hash = hashlib.sha256(data).hexdigest()
     if existing := await _find_by_hash(session, tenant_id, collection_id, content_hash):
+        if existing.status == DocumentStatus.FAILED:
+            return await _requeue(session, existing)
         return existing, False
 
     doc_id = uuid.uuid4()

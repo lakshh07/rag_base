@@ -16,3 +16,7 @@ class UnsupportedFileError(ServiceError):
 
 class FileTooLargeError(ServiceError):
     pass
+
+
+class EmptyFileError(ServiceError):
+    pass

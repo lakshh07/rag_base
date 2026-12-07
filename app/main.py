@@ -9,6 +9,7 @@ from app.api.tenants import router as tenants_router
 from app.core.config import settings
 from app.services.errors import (
     ConflictError,
+    EmptyFileError,
     FileTooLargeError,
     NotFoundError,
     UnsupportedFileError,
@@ -30,6 +31,11 @@ async def conflict_handler(_: Request, exc: ConflictError) -> JSONResponse:
 @app.exception_handler(UnsupportedFileError)
 async def unsupported_file_handler(_: Request, exc: UnsupportedFileError) -> JSONResponse:
     return JSONResponse(status_code=415, content={"detail": str(exc)})
+
+
+@app.exception_handler(EmptyFileError)
+async def empty_file_handler(_: Request, exc: EmptyFileError) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
 @app.exception_handler(FileTooLargeError)
