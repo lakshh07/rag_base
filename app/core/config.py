@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     embedding_dim: int = 1536
     qdrant_collection: str = "chunks"
 
+    # --- Retrieval / generation ---
+    sparse_model: str = "Qdrant/bm25"
+    reranker_model: str = "BAAI/bge-reranker-base"
+    llm_model: str = "gpt-4o-mini"
+    llm_max_tokens: int = 800
+
 
 @lru_cache
 def get_settings() -> Settings:
