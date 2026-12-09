@@ -1,5 +1,7 @@
 import uuid
+from dataclasses import dataclass
 from functools import lru_cache
+from typing import Any
 
 from qdrant_client import QdrantClient, models
 
@@ -59,6 +61,8 @@ def replace_document_chunks(
     version: int,
     chunks: list[Chunk],
     vectors: list[list[float]],
+    sparse_vectors: list[models.SparseVector],
+    metadata: dict[str, Any],
 ) -> None:
     name = settings.qdrant_collection
     # Clear leftovers from a previous half-finished run (always tenant-scoped).
@@ -74,7 +78,7 @@ def replace_document_chunks(
     points = [
         models.PointStruct(
             id=point_id(document_id, version, c.index),
-            vector={DENSE: v},
+            vector={DENSE: v, SPARSE: s},
             payload={
                 "tenant_id": str(tenant_id),
                 "collection_id": str(collection_id),
@@ -85,7 +89,7 @@ def replace_document_chunks(
                 "text": c.text,
             },
         )
-        for c, v in zip(chunks, vectors, strict=True)
+        for c, v, s in zip(chunks, vectors, sparse_vectors, strict=True)
     ]
     for i in range(0, len(points), 256):
         client.upsert(name, points=points[i : i + 256], wait=True)
@@ -96,3 +100,68 @@ def count_document_points(
 ) -> int:
     flt = models.Filter(must=[_match("tenant_id", tenant_id), _match("document_id", document_id)])
     return client.count(settings.qdrant_collection, count_filter=flt, exact=True).count
+
+
+@dataclass(frozen=True)
+class Hit:
+    document_id: uuid.UUID
+    document_version: int
+    chunk_index: int
+    page: int | None
+    text: str
+    score: float
+
+
+def search_filter(
+    tenant_id: uuid.UUID, collection_id: uuid.UUID, metadata: dict[str, Any]
+) -> models.Filter:
+    must: list[models.Condition] = [
+        _match("tenant_id", tenant_id),
+        _match("collection_id", collection_id),
+    ]
+    must += [
+        models.FieldCondition(key=f"metadata.{k}", match=models.MatchValue(value=v))
+        for k, v in metadata.items()
+    ]
+
+    return models.Filter(must=must)
+
+
+def hybrid_search(
+    client: QdrantClient,
+    *,
+    tenant_id: uuid.UUID,
+    collection_id: uuid.UUID,
+    dense: list[float],
+    sparse: models.SparseVector,
+    limit: int,
+    metadata: dict[str, Any] | None = None,
+) -> list[Hit]:
+    """Dense (meaning) + BM25 (keywords) searched separately, merged with RRF"""
+    flt = search_filter(tenant_id, collection_id, metadata or {})
+    res = client.query_points(
+        settings.qdrant_collection,
+        prefetch=[
+            # Tenant filter on EACH sub-search, not just the final one.
+            models.Prefetch(query=dense, using=DENSE, filter=flt, limit=limit * 2),
+            models.Prefetch(query=sparse, using=SPARSE, filter=flt, limit=limit * 2),
+        ],
+        query=models.FusionQuery(fusion=models.Fusion.RRF),
+        query_filter=flt,
+        limit=limit,
+        with_payload=True,
+    )
+    hits: list[Hit] = []
+    for p in res.points:
+        pl = p.payload or {}
+        hits.append(
+            Hit(
+                document_id=uuid.UUID(pl["document_id"]),
+                document_version=pl["document_version"],
+                chunk_index=pl["chunk_index"],
+                page=pl.get("page"),
+                text=pl["text"],
+                score=p.score,
+            )
+        )
+    return hits

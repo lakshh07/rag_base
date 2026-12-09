@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.models import Document, DocumentStatus, IngestionJob
 from app.providers import parsers
 from app.providers.embeddings import Embedder
+from app.providers.sparse import SparseEncoder
 from app.services import storage, vector_store
 from app.services.chunking import chunk_pages
 
@@ -42,7 +43,12 @@ async def _load(session: AsyncSession, job_id: uuid.UUID) -> tuple[IngestionJob,
 
 
 async def run_ingestion(
-    session: AsyncSession, job_id: uuid.UUID, *, embedder: Embedder, qdrant: QdrantClient
+    session: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    embedder: Embedder,
+    sparse: SparseEncoder,
+    qdrant: QdrantClient,
 ) -> None:
     loaded = await _load(session, job_id)
     if loaded is None:
@@ -66,7 +72,9 @@ async def run_ingestion(
     if not chunks:
         raise PermanentIngestionError("No text found in document")
 
-    vectors = embedder.embed([c.text for c in chunks])
+    texts = [c.text for c in chunks]
+    vectors = embedder.embed(texts)
+    sparse_vector = sparse.embed(texts)
     vector_store.replace_document_chunks(
         qdrant,
         tenant_id=doc.tenant_id,
@@ -75,6 +83,8 @@ async def run_ingestion(
         version=doc.version,
         chunks=chunks,
         vectors=vectors,
+        sparse_vectors=sparse_vector,
+        metadata=doc.meta,
     )
 
     job.status = doc.status = DocumentStatus.READY

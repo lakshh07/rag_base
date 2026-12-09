@@ -4,6 +4,7 @@ import uuid
 from celery import Task
 
 from app.providers.embeddings import get_embedder
+from app.providers.sparse import get_sparse_encoder
 from app.services.ingestion import (
     PermanentIngestionError,
     mark_failed,
@@ -16,7 +17,9 @@ from app.workers.celery_app import INGEST_TASK, celery_app
 
 async def _run(job_id: uuid.UUID) -> None:
     async with worker_session() as s:
-        await run_ingestion(s, job_id, embedder=get_embedder(), qdrant=get_qdrant())
+        await run_ingestion(
+            s, job_id, embedder=get_embedder(), sparse=get_sparse_encoder(), qdrant=get_qdrant()
+        )
 
 
 async def _fail(job_id: uuid.UUID, error: str) -> None:

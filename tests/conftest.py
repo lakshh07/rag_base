@@ -15,7 +15,7 @@ from app.core.db import Base, get_session
 from app.main import app
 from app.models import Tenant
 from app.services import documents as documents_service
-from app.services import storage
+from app.services import storage, vector_store
 from app.services.tenants import create_tenant
 
 TEST_DB_URL = make_url(settings.database_url).set(database="rag_base_test")
@@ -117,3 +117,14 @@ def enqueued(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
     jobs: list[uuid.UUID] = []
     monkeypatch.setattr(documents_service, "_enqueue", jobs.append)
     return jobs
+
+
+@pytest.fixture
+def qdrant(monkeypatch: pytest.MonkeyPatch):
+    """Fresh, empty Qdrant collection just for tests."""
+    monkeypatch.setattr(settings, "qdrant_collection", "chunks_test")
+    client = vector_store.make_client()
+    if client.collection_exists("chunks_test"):
+        client.delete_collection("chunks_test")
+    vector_store.ensure_collection(client)
+    return client
