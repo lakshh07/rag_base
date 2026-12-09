@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import uuid
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -63,6 +64,7 @@ async def upload_document(
     filename: str,
     content_type: str | None,
     data: bytes,
+    metadata: dict[str, Any] | None = None,
 ) -> tuple[Document, bool]:
     """Returns (document, created). created = False means it was a duplicate"""
     await get_collection(session, tenant_id, collection_id)  # 404 if not this tenants
@@ -89,6 +91,7 @@ async def upload_document(
         storage_key=key,
         content_hash=content_hash,
         status=DocumentStatus.QUEUED,
+        meta=metadata or {},
     )
     job = IngestionJob(tenant_id=tenant_id, document_id=doc_id, status=DocumentStatus.QUEUED)
 
