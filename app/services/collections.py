@@ -20,9 +20,15 @@ async def _commit_or_conflict(session: AsyncSession, name: str) -> None:
 
 
 async def create_collection(
-    session: AsyncSession, tenant_id: uuid.UUID, name: str, description: str | None
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    name: str,
+    description: str | None,
+    config: dict[str, Any] | None = None,
 ) -> Collection:
-    collection = Collection(tenant_id=tenant_id, name=name, description=description)
+    collection = Collection(
+        tenant_id=tenant_id, name=name, description=description, config=config or {}
+    )
     session.add(collection)
     await _commit_or_conflict(session, name)
     await session.refresh(collection)

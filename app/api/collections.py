@@ -15,7 +15,7 @@ async def create_collection(
     body: CollectionCreate, tenant: CurrentTenant, session: SessionDep
 ) -> Collection:
     return await collection_service.create_collection(
-        session, tenant.id, body.name, body.description
+        session, tenant.id, body.name, body.description, body.config.model_dump()
     )
 
 
