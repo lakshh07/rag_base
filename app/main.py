@@ -5,6 +5,7 @@ from app.api.api_keys import router as api_keys_router
 from app.api.collections import router as collections_router
 from app.api.documents import router as documents_router
 from app.api.health import router as health_router
+from app.api.query import router as query_router
 from app.api.tenants import router as tenants_router
 from app.core.config import settings
 from app.services.errors import (
@@ -48,3 +49,4 @@ app.include_router(tenants_router, prefix="/v1")
 app.include_router(api_keys_router, prefix="/v1")
 app.include_router(collections_router, prefix="/v1")
 app.include_router(documents_router, prefix="/v1")
+app.include_router(query_router, prefix="/v1")

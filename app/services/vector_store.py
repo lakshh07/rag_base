@@ -87,6 +87,7 @@ def replace_document_chunks(
                 "chunk_index": c.index,
                 "page": c.page,
                 "text": c.text,
+                "metadata": metadata,  # searched as metadata.<key> by search_filter
             },
         )
         for c, v, s in zip(chunks, vectors, sparse_vectors, strict=True)
