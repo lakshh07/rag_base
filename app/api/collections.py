@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Query, status
 
-from app.api.deps import CurrentTenant, SessionDep
+from app.api.deps import CurrentTenant, QdrantDep, SessionDep
 from app.models import Collection
 from app.schemas.collection import CollectionCreate, CollectionOut, CollectionUpdate
 from app.services import collections as collection_service
@@ -47,6 +47,6 @@ async def update_collection(
 
 @router.delete("/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_collection(
-    collection_id: uuid.UUID, tenant: CurrentTenant, session: SessionDep
+    collection_id: uuid.UUID, tenant: CurrentTenant, session: SessionDep, qdrant: QdrantDep
 ) -> None:
-    await collection_service.delete_collection(session, tenant.id, collection_id)
+    await collection_service.delete_collection(session, tenant.id, collection_id, qdrant)

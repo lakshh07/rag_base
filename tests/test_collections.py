@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 
+import pytest
 from httpx import AsyncClient
 
 from app.models import Tenant
@@ -7,6 +8,7 @@ from app.models import Tenant
 MakeTenant = Callable[..., Awaitable[tuple[Tenant, dict[str, str]]]]
 
 
+@pytest.mark.usefixtures("qdrant", "fake_storage")  # delete cleans up vectors + files
 async def test_collection_crud(client: AsyncClient, make_tenant: MakeTenant) -> None:
     _, h = await make_tenant()
 

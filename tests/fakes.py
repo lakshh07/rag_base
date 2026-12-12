@@ -3,6 +3,7 @@
 import re
 import zlib
 from collections import Counter
+from collections.abc import Iterator
 
 from qdrant_client import models
 
@@ -54,6 +55,6 @@ class FakeLLM:
         self.reply = reply
         self.prompts: list[str] = []
 
-    def complete(self, system: str, user: str) -> str:
+    def stream(self, system: str, user: str) -> Iterator[str]:
         self.prompts.append(user)
-        return self.reply
+        yield from re.findall(r"\S+\s*", self.reply)  # word by word, like a real model

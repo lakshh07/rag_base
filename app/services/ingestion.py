@@ -54,8 +54,9 @@ async def run_ingestion(
     if loaded is None:
         return  # deleted meanwhile
     job, doc = loaded
-    if job.status == DocumentStatus.READY:
-        return  # duplicate delivery
+    if job.status == DocumentStatus.READY or doc.status == DocumentStatus.DELETING:
+        return  # duplicate delivery / being deleted
+    version = doc.version  # the version this run indexes
 
     job.status = doc.status = DocumentStatus.PROCESSING
     job.attempts += 1
@@ -75,17 +76,38 @@ async def run_ingestion(
     texts = [c.text for c in chunks]
     vectors = embedder.embed(texts)
     sparse_vector = sparse.embed(texts)
-    vector_store.replace_document_chunks(
+    vector_store.upsert_document_chunks(
         qdrant,
         tenant_id=doc.tenant_id,
         collection_id=doc.collection_id,
         document_id=doc.id,
-        version=doc.version,
+        version=version,
         chunks=chunks,
         vectors=vectors,
         sparse_vectors=sparse_vector,
         metadata=doc.meta,
     )
+
+    # Embedding takes a while: the document may have been replaced or deleted meanwhile.
+    # Check AFTER writing, so whoever changed it either deletes our points or we do.
+    current = (
+        await session.execute(
+            select(Document.version, Document.status).where(
+                Document.id == doc.id, Document.tenant_id == doc.tenant_id
+            )
+        )
+    ).first()
+    if current is None or current.status == DocumentStatus.DELETING or current.version != version:
+        vector_store.delete_version(qdrant, doc.tenant_id, doc.id, version)
+        if current is not None and current.status != DocumentStatus.DELETING:
+            job.status = DocumentStatus.FAILED
+            job.error = f"Superseded by version {current.version}"
+            job.finished_at = datetime.now(UTC)
+            await session.commit()
+        return
+
+    # New version is fully written: only now drop the old one (no gap where search finds nothing).
+    vector_store.delete_older_versions(qdrant, doc.tenant_id, doc.id, version)
 
     job.status = doc.status = DocumentStatus.READY
     doc.chunk_count = len(chunks)

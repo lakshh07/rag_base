@@ -3,14 +3,17 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from qdrant_client import QdrantClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.db import get_session
 from app.models import Tenant
 from app.services import api_keys as api_key_service
+from app.services.vector_store import get_qdrant
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+QdrantDep = Annotated[QdrantClient, Depends(get_qdrant)]
 
 
 _bearer = HTTPBearer(auto_error=False)

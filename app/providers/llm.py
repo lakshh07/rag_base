@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from functools import lru_cache
 from typing import Protocol
 
@@ -7,7 +8,9 @@ from app.core.config import settings
 
 
 class LLM(Protocol):
-    def complete(self, system: str, user: str) -> str: ...
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        """Yield the answer piece by piece as the model writes it."""
+        ...
 
 
 class OpenAIChat:
@@ -15,14 +18,17 @@ class OpenAIChat:
         self.model, self.max_tokens = model, max_tokens
         self._client = OpenAI(api_key=api_key, max_retries=3)
 
-    def complete(self, system: str, user: str) -> str:
-        resp = self._client.chat.completions.create(
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        events = self._client.chat.completions.create(
             model=self.model,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             max_completion_tokens=self.max_tokens,
             temperature=0,
+            stream=True,
         )
-        return resp.choices[0].message.content or ""
+        for event in events:
+            if event.choices and (text := event.choices[0].delta.content):
+                yield text
 
 
 @lru_cache

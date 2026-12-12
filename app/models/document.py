@@ -15,6 +15,7 @@ class DocumentStatus(enum.StrEnum):
     PROCESSING = "processing"
     READY = "ready"
     FAILED = "failed"
+    DELETING = "deleting"  # set first by DELETE, so running workers discard their output
 
 
 class Document(Base):

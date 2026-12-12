@@ -10,9 +10,11 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any, Literal, NotRequired, TypedDict
 
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from qdrant_client import QdrantClient
+from starlette.concurrency import iterate_in_threadpool
 
 from app.providers.embeddings import Embedder, get_embedder
 from app.providers.llm import LLM, get_llm
@@ -80,14 +82,22 @@ def build_query_graph(deps: QueryDeps) -> QueryGraph:
         return {"hits": [replace(h, score=s) for s, h in ranked[: state["top_k"]]]}
 
     async def generate(state: QueryState) -> dict[str, Any]:
+        # Each piece goes to the stream writer as it arrives: graph.astream(stream_mode="custom")
+        # hands it to the SSE endpoint. With ainvoke() the writer does nothing.
+        write = get_stream_writer()
         hits = state.get("hits", [])
         if not hits:
+            write(generation.NO_CONTEXT_ANSWER)
             return {"answer": generation.NO_CONTEXT_ANSWER}
         prompt = generation.build_user_prompt(state["query"], hits)
-        answer = await asyncio.to_thread(
-            lambda: deps.llm().complete(generation.SYSTEM_PROMPT, prompt)
-        )
-        return {"answer": answer}
+        pieces: list[str] = []
+        # The LLM client is sync: pull each piece in a worker thread, keep the event loop free.
+        async for piece in iterate_in_threadpool(
+            deps.llm().stream(generation.SYSTEM_PROMPT, prompt)
+        ):
+            pieces.append(piece)
+            write(piece)
+        return {"answer": "".join(pieces)}
 
     def after_retrieve(state: QueryState) -> str:
         if state["rerank"]:

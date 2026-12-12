@@ -2,71 +2,8 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.main import app
-from app.models import Collection
-from app.pipelines.query_graph import QueryDeps, build_query_graph, get_query_graph
-from app.services import documents as documents_service
-from app.services.ingestion import run_ingestion
-from tests.fakes import FakeEmbedder, FakeLLM, FakeReranker, FakeSparse
-
-CATS = b"Cats are small furry animals. They purr when happy."
-POLICY = b"The vacation policy gives every employee 20 days of paid leave per year."
-OTHER = b"Globex vacation policy: 99 days of paid leave. Top secret."
-
-
-async def _ingest(db, tenant_id, collection_id, name, body, enqueued, qdrant, metadata=None):
-    doc, _ = await documents_service.upload_document(
-        db, tenant_id, collection_id, name, None, body, metadata
-    )
-    await run_ingestion(
-        db, enqueued[-1], embedder=FakeEmbedder(), sparse=FakeSparse(), qdrant=qdrant
-    )
-    return doc
-
-
-@pytest.fixture
-async def world(db_session: AsyncSession, make_tenant, fake_storage, enqueued, qdrant):
-    """Tenant A: cats.txt + policy.txt (team=hr). Tenant B: its own policy."""
-    a, a_headers = await make_tenant("Acme")
-    b, b_headers = await make_tenant("Globex")
-    col_a = Collection(tenant_id=a.id, name="docs")
-    col_b = Collection(tenant_id=b.id, name="docs")
-    db_session.add_all([col_a, col_b])
-    await db_session.commit()
-
-    cats = await _ingest(db_session, a.id, col_a.id, "cats.txt", CATS, enqueued, qdrant)
-    policy = await _ingest(
-        db_session, a.id, col_a.id, "policy.txt", POLICY, enqueued, qdrant, {"team": "hr"}
-    )
-    other = await _ingest(db_session, b.id, col_b.id, "globex.txt", OTHER, enqueued, qdrant)
-    return {
-        "a_headers": a_headers,
-        "b_headers": b_headers,
-        "col_a": col_a.id,
-        "col_b": col_b.id,
-        "cats": cats.id,
-        "policy": policy.id,
-        "other": other.id,
-    }
-
-
-@pytest.fixture
-def llm() -> FakeLLM:
-    return FakeLLM("Employees get 20 days of paid leave per year [1].")
-
-
-@pytest.fixture(autouse=True)
-def fake_graph(qdrant, llm):
-    deps = QueryDeps(
-        embedder=FakeEmbedder(),
-        sparse=FakeSparse(),
-        qdrant=qdrant,
-        reranker=lambda: FakeReranker("purr"),
-        llm=lambda: llm,
-    )
-    app.dependency_overrides[get_query_graph] = lambda: build_query_graph(deps)
+pytestmark = pytest.mark.usefixtures("fake_graph")
 
 
 async def _query(client: AsyncClient, headers, **body):

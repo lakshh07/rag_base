@@ -24,8 +24,13 @@ def get_qdrant() -> QdrantClient:
 
 def ensure_collection(client: QdrantClient) -> None:
     name = settings.qdrant_collection
-    if client.collection_exists(name):
-        return
+    if not client.collection_exists(name):
+        _create_collection(client, name)
+    # Indexes added in later phases: creating an existing index is a no-op.
+    client.create_payload_index(name, "document_version", models.PayloadSchemaType.INTEGER)
+
+
+def _create_collection(client: QdrantClient, name: str) -> None:
     client.create_collection(
         name,
         vectors_config={
@@ -52,7 +57,14 @@ def point_id(document_id: uuid.UUID, version: int, chunk_index: int) -> str:
     return str(uuid.uuid5(document_id, f"{version}:{chunk_index}"))
 
 
-def replace_document_chunks(
+def _delete(client: QdrantClient, *conditions: models.Condition) -> None:
+    flt = models.Filter(must=list(conditions))
+    client.delete(
+        settings.qdrant_collection, points_selector=models.FilterSelector(filter=flt), wait=True
+    )
+
+
+def upsert_document_chunks(
     client: QdrantClient,
     *,
     tenant_id: uuid.UUID,
@@ -64,17 +76,7 @@ def replace_document_chunks(
     sparse_vectors: list[models.SparseVector],
     metadata: dict[str, Any],
 ) -> None:
-    name = settings.qdrant_collection
-    # Clear leftovers from a previous half-finished run (always tenant-scoped).
-    client.delete(
-        name,
-        points_selector=models.FilterSelector(
-            filter=models.Filter(
-                must=[_match("tenant_id", tenant_id), _match("document_id", document_id)]
-            )
-        ),
-        wait=True,
-    )
+    """Write one version's chunks. Same ids on re-run (overwrite, never duplicate)."""
     points = [
         models.PointStruct(
             id=point_id(document_id, version, c.index),
@@ -93,7 +95,38 @@ def replace_document_chunks(
         for c, v, s in zip(chunks, vectors, sparse_vectors, strict=True)
     ]
     for i in range(0, len(points), 256):
-        client.upsert(name, points=points[i : i + 256], wait=True)
+        client.upsert(settings.qdrant_collection, points=points[i : i + 256], wait=True)
+
+
+def delete_older_versions(
+    client: QdrantClient, tenant_id: uuid.UUID, document_id: uuid.UUID, version: int
+) -> None:
+    """Drop chunks of versions < `version`. Never touches a newer version."""
+    _delete(
+        client,
+        _match("tenant_id", tenant_id),
+        _match("document_id", document_id),
+        models.FieldCondition(key="document_version", range=models.Range(lt=version)),
+    )
+
+
+def delete_version(
+    client: QdrantClient, tenant_id: uuid.UUID, document_id: uuid.UUID, version: int
+) -> None:
+    _delete(
+        client,
+        _match("tenant_id", tenant_id),
+        _match("document_id", document_id),
+        models.FieldCondition(key="document_version", match=models.MatchValue(value=version)),
+    )
+
+
+def delete_document(client: QdrantClient, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+    _delete(client, _match("tenant_id", tenant_id), _match("document_id", document_id))
+
+
+def delete_collection(client: QdrantClient, tenant_id: uuid.UUID, collection_id: uuid.UUID) -> None:
+    _delete(client, _match("tenant_id", tenant_id), _match("collection_id", collection_id))
 
 
 def count_document_points(
