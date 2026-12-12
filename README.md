@@ -1,6 +1,6 @@
 # RAGBase
 
-[![CI](https://github.com/lakshh07/rag_base/actions/workflows/ci.yml/badge.svg)](https://github.com/lakshh07/rag_base/actions/workflows/ci.yml)
+[![CI](https://github.com/lakshh07/rag_base/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lakshh07/rag_base/actions/workflows/ci.yml)
 
 **Multi-tenant RAG-as-a-Service.** Companies upload documents, and RAGBase ingests them
 in the background, then answers questions over them with citations, through one API.
