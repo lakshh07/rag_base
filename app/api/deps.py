@@ -8,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.db import get_session
+from app.core.plans import limits_for
 from app.models import Tenant
 from app.services import api_keys as api_key_service
+from app.services.rate_limit import RateLimiter, get_rate_limiter
 from app.services.vector_store import get_qdrant
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -29,7 +31,9 @@ def _unauthorized(detail: str = "Invalid or missing API key") -> HTTPException:
 
 
 async def get_current_tenant(
-    cred: Annotated[HTTPAuthorizationCredentials | None, Security(_bearer)], session: SessionDep
+    cred: Annotated[HTTPAuthorizationCredentials | None, Security(_bearer)],
+    session: SessionDep,
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
 ) -> Tenant:
     if cred is None:
         raise _unauthorized()
@@ -39,6 +43,15 @@ async def get_current_tenant(
     tenant = await session.get(Tenant, api_key.tenant_id)
     if tenant is None:
         raise _unauthorized()
+
+    # Here, not per route: every tenant endpoint is limited and none can forget it.
+    result = await limiter.hit(tenant.id, limits_for(tenant.plan).requests_per_minute)
+    if not result.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded",
+            headers={"Retry-After": str(result.retry_after_s)},
+        )
     return tenant
 
 

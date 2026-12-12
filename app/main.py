@@ -7,12 +7,14 @@ from app.api.documents import router as documents_router
 from app.api.health import router as health_router
 from app.api.query import router as query_router
 from app.api.tenants import router as tenants_router
+from app.api.usage import router as usage_router
 from app.core.config import settings
 from app.services.errors import (
     ConflictError,
     EmptyFileError,
     FileTooLargeError,
     NotFoundError,
+    QuotaExceededError,
     UnsupportedFileError,
 )
 
@@ -44,9 +46,16 @@ async def file_too_large_handler(_: Request, exc: FileTooLargeError) -> JSONResp
     return JSONResponse(status_code=413, content={"detail": str(exc)})
 
 
+@app.exception_handler(QuotaExceededError)
+async def quota_handler(_: Request, exc: QuotaExceededError) -> JSONResponse:
+    # 402, not 429: waiting won't help, upgrading the plan will.
+    return JSONResponse(status_code=402, content={"detail": str(exc)})
+
+
 app.include_router(health_router, tags=["Health"])
 app.include_router(tenants_router, prefix="/v1")
 app.include_router(api_keys_router, prefix="/v1")
 app.include_router(collections_router, prefix="/v1")
 app.include_router(documents_router, prefix="/v1")
 app.include_router(query_router, prefix="/v1")
+app.include_router(usage_router, prefix="/v1")

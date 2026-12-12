@@ -7,6 +7,8 @@ from app.core.config import settings
 
 
 class Reranker(Protocol):
+    model: str
+
     def score(self, query: str, texts: list[str]) -> list[float]: ...
 
 
@@ -14,6 +16,7 @@ class FastEmbedReranker:
     def __init__(self, model: str) -> None:
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 
+        self.model = model
         self._model = TextCrossEncoder(model)
 
     def score(self, query: str, texts: list[str]) -> list[float]:

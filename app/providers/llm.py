@@ -5,11 +5,14 @@ from typing import Protocol
 from openai import OpenAI
 
 from app.core.config import settings
+from app.providers.usage import TokenUsage
 
 
 class LLM(Protocol):
-    def stream(self, system: str, user: str) -> Iterator[str]:
-        """Yield the answer piece by piece as the model writes it."""
+    model: str
+
+    def stream(self, system: str, user: str, usage: TokenUsage | None = None) -> Iterator[str]:
+        """Yield the answer piece by piece. `usage` is filled in when the stream ends."""
         ...
 
 
@@ -18,17 +21,21 @@ class OpenAIChat:
         self.model, self.max_tokens = model, max_tokens
         self._client = OpenAI(api_key=api_key, max_retries=3)
 
-    def stream(self, system: str, user: str) -> Iterator[str]:
+    def stream(self, system: str, user: str, usage: TokenUsage | None = None) -> Iterator[str]:
         events = self._client.chat.completions.create(
             model=self.model,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             max_completion_tokens=self.max_tokens,
             temperature=0,
             stream=True,
+            stream_options={"include_usage": True},  # token counts arrive in the last event
         )
         for event in events:
             if event.choices and (text := event.choices[0].delta.content):
                 yield text
+            if event.usage is not None and usage is not None:
+                usage.input_tokens += event.usage.prompt_tokens
+                usage.output_tokens += event.usage.completion_tokens
 
 
 @lru_cache

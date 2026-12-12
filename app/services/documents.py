@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models import Document, DocumentStatus, IngestionJob
 from app.providers import parsers
-from app.services import storage, vector_store
+from app.services import quotas, storage, vector_store
 from app.services.collections import get_collection
 from app.services.errors import ConflictError, EmptyFileError, FileTooLargeError, NotFoundError
 from app.workers.celery_app import INGEST_TASK, celery_app
@@ -85,6 +85,7 @@ async def upload_document(
             return await _requeue(session, existing)
         return existing, False
 
+    await quotas.check_documents(session, tenant_id)  # 402; duplicates above don't count
     doc_id = uuid.uuid4()
     key = storage.build_key(tenant_id, collection_id, doc_id, version=1)
     doc = Document(

@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, cast
@@ -13,8 +14,10 @@ from app.models import Document
 from app.pipelines.query_graph import QueryGraph, QueryState
 from app.schemas.collection import CollectionConfig
 from app.schemas.query import ChunkOut, Citation, QueryRequest, QueryResponse
+from app.services import metering, quotas
 from app.services.collections import get_collection
 from app.services.generation import cited_numbers
+from app.services.metering import UsageRecord
 from app.services.vector_store import Hit
 
 logger = logging.getLogger(__name__)
@@ -37,6 +40,7 @@ async def _graph_input(
     session: AsyncSession, tenant_id: uuid.UUID, req: QueryRequest
 ) -> QueryState:
     collection = await get_collection(session, tenant_id, req.collection_id)  # 404 if not ours
+    await quotas.check_queries(session, tenant_id)  # 402 if the month's queries are used up
     cfg = CollectionConfig.model_validate(collection.config)
     return {
         "tenant_id": tenant_id,  # from the API key, never from the request body
@@ -77,10 +81,21 @@ def _citations(answer: str, hits: list[Hit], names: dict[uuid.UUID, str]) -> lis
     ]
 
 
+async def _save_usage(
+    session: AsyncSession, state: QueryState, records: list[UsageRecord], start: float
+) -> None:
+    records = metering.with_query_event(records, metering.ms_since(start))
+    metering.add_events(session, state["tenant_id"], state["collection_id"], records)
+    await session.commit()
+
+
 async def run_query(
     session: AsyncSession, tenant_id: uuid.UUID, req: QueryRequest, graph: QueryGraph
 ) -> QueryResponse:
-    state = await graph.ainvoke(await _graph_input(session, tenant_id, req))
+    start = time.perf_counter()
+    graph_input = await _graph_input(session, tenant_id, req)
+    state = await graph.ainvoke(graph_input)
+    await _save_usage(session, graph_input, state.get("usage", []), start)
     hits: list[Hit] = state.get("hits", [])
     names = await _filenames(session, tenant_id, {h.document_id for h in hits})
     chunks = _chunks(hits, names)
@@ -118,17 +133,23 @@ async def stream_query(
     Events, in order: `sources` (chunks used), many `token` ({"text": ...}),
     then `done` ({"answer", "citations"}) or `error` ({"detail"}).
     """
+    start = time.perf_counter()
     state = await _graph_input(session, tenant_id, req.model_copy(update={"mode": "answer"}))
-    return _events(session, tenant_id, state, graph)
+    return _events(session, tenant_id, state, graph, start)
 
 
 async def _events(
-    session: AsyncSession, tenant_id: uuid.UUID, state: QueryState, graph: QueryGraph
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    state: QueryState,
+    graph: QueryGraph,
+    start: float,
 ) -> AsyncIterator[bytes]:
     # The final list of chunks comes from rerank if it runs, otherwise from retrieve.
     sources_node = "rerank" if state["rerank"] else "retrieve"
     hits: list[Hit] = []
     names: dict[uuid.UUID, str] = {}
+    usage: list[UsageRecord] = []
     answer = ""
     try:
         # "updates" = each node's output when it finishes; "custom" = the generate node's pieces.
@@ -137,14 +158,29 @@ async def _events(
                 yield _sse("token", {"text": data})
                 continue
             update = cast(dict[str, dict[str, Any] | None], data)  # {node name: its output}
+            for output in update.values():
+                usage += (output or {}).get("usage", [])
             if sources_node in update:
                 hits = (update[sources_node] or {}).get("hits", hits)
                 names = await _filenames(session, tenant_id, {h.document_id for h in hits})
                 yield _sse("sources", _Sources(chunks=_chunks(hits, names)))
             elif "generate" in update:
                 answer = (update["generate"] or {}).get("answer", "")
+        await _save_usage(session, state, usage, start)
         yield _sse("done", _Done(answer=answer, citations=_citations(answer, hits, names)))
     except Exception:
         # Headers (200) are already sent: the only way to report a failure is an event.
         logger.exception("Streaming query failed")
         yield _sse("error", {"detail": "Query failed"})
+        await _record_failed_stream(session, state, usage, start)
+
+
+async def _record_failed_stream(
+    session: AsyncSession, state: QueryState, usage: list[UsageRecord], start: float
+) -> None:
+    """A failed query still counts and still cost what was spent before it failed."""
+    try:
+        await session.rollback()
+        await _save_usage(session, state, usage, start)
+    except Exception:
+        logger.exception("Could not record usage for a failed query")

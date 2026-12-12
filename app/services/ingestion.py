@@ -1,3 +1,4 @@
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,11 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
-from app.models import Document, DocumentStatus, IngestionJob
+from app.models import Document, DocumentStatus, IngestionJob, UsageKind
 from app.providers import parsers
 from app.providers.embeddings import Embedder
 from app.providers.sparse import SparseEncoder
-from app.services import storage, vector_store
+from app.providers.usage import TokenUsage
+from app.services import metering, storage, vector_store
 from app.services.chunking import chunk_pages
 
 
@@ -74,8 +76,15 @@ async def run_ingestion(
         raise PermanentIngestionError("No text found in document")
 
     texts = [c.text for c in chunks]
-    vectors = embedder.embed(texts)
+    tokens, start = TokenUsage(), time.perf_counter()
+    vectors = embedder.embed(texts, tokens)
     sparse_vector = sparse.embed(texts)
+    # Save the cost right away: it was spent even if a later step fails.
+    record = metering.UsageRecord(
+        UsageKind.EMBED, embedder.model, tokens.input_tokens, 0, metering.ms_since(start)
+    )
+    metering.add_events(session, doc.tenant_id, doc.collection_id, [record])
+    await session.commit()
     vector_store.upsert_document_chunks(
         qdrant,
         tenant_id=doc.tenant_id,

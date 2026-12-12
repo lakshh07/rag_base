@@ -3,6 +3,8 @@ from collections.abc import Iterator
 
 import pytest
 
+from app.providers.usage import TokenUsage
+
 pytestmark = pytest.mark.usefixtures("fake_graph")
 
 
@@ -62,7 +64,9 @@ async def test_stream_other_tenants_collection_is_plain_404(client, world):
 
 async def test_stream_llm_failure_becomes_error_event(client, world, fake_graph):
     class BrokenLLM:
-        def stream(self, system: str, user: str) -> Iterator[str]:
+        model = "gpt-4o-mini"
+
+        def stream(self, system: str, user: str, usage: TokenUsage | None = None) -> Iterator[str]:
             yield "Employees "
             raise RuntimeError("model went away")
 

@@ -20,3 +20,7 @@ class FileTooLargeError(ServiceError):
 
 class EmptyFileError(ServiceError):
     pass
+
+
+class QuotaExceededError(ServiceError):
+    pass

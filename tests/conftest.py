@@ -18,6 +18,7 @@ from app.pipelines.query_graph import QueryDeps, build_query_graph, get_query_gr
 from app.services import documents as documents_service
 from app.services import storage, vector_store
 from app.services.ingestion import run_ingestion
+from app.services.rate_limit import RateLimiter, get_rate_limiter
 from app.services.tenants import create_tenant
 from tests.fakes import FakeEmbedder, FakeLLM, FakeReranker, FakeSparse
 
@@ -60,6 +61,19 @@ def _admin_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "admin_api_key", SecretStr(ADMIN_KEY))
 
 
+@pytest.fixture(autouse=True)
+async def rate_limiter() -> AsyncIterator[RateLimiter]:
+    """Real Redis, but a fresh client per test (each test has its own event loop).
+
+    Tenants are new in every test, so their buckets never collide.
+    """
+    limiter = RateLimiter(settings.redis_url)
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    yield limiter
+    app.dependency_overrides.pop(get_rate_limiter, None)
+    await limiter.aclose()
+
+
 @pytest.fixture
 def admin_headers() -> dict[str, str]:
     return {"X-Admin-Key": ADMIN_KEY}
@@ -91,7 +105,7 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     app.dependency_overrides[get_session] = _override_session
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
-    app.dependency_overrides.clear()
+    app.dependency_overrides.pop(get_session, None)
 
 
 @pytest.fixture

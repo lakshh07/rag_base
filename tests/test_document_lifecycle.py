@@ -74,9 +74,9 @@ async def test_worker_discards_output_if_deleted_mid_run(world, qdrant, db_sessi
     )
 
     class DeletedWhileEmbedding(FakeEmbedder):
-        def embed(self, texts):
+        def embed(self, texts, usage=None):
             doc.status = DocumentStatus.DELETING  # what DELETE does first (autoflushed)
-            return super().embed(texts)
+            return super().embed(texts, usage)
 
     await run_ingestion(
         db_session,
@@ -155,9 +155,9 @@ async def test_worker_for_old_version_discards_output(world, qdrant, db_session,
     await db_session.commit()
 
     class ReplacedWhileEmbedding(FakeEmbedder):
-        def embed(self, texts):
+        def embed(self, texts, usage=None):
             doc.version = 2  # what PUT does (autoflushed before the worker's check)
-            return super().embed(texts)
+            return super().embed(texts, usage)
 
     await run_ingestion(
         db_session, job_id, embedder=ReplacedWhileEmbedding(), sparse=FakeSparse(), qdrant=qdrant
