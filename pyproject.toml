@@ -34,10 +34,17 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
+    "ragbase-sdk",
 ]
 
+[tool.uv.workspace]
+members = ["sdk"]
+
+[tool.uv.sources]
+ragbase-sdk = { workspace = true }
+
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "sdk/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
@@ -48,6 +55,6 @@ line-length = 100
 select = ["E", "F", "I", "B", "UP", "ASYNC"]
 
 [tool.pyright]
-include = ["app", "tests"]
+include = ["app", "tests", "sdk/src", "sdk/tests"]
 venvPath = "."
 venv = ".venv"
