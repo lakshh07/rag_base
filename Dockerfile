@@ -10,6 +10,7 @@ WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    --mount=type=bind,source=sdk/pyproject.toml,target=sdk/pyproject.toml \
     uv sync --locked --no-dev --no-install-project
 
 COPY . .
