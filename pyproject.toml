@@ -58,3 +58,4 @@ select = ["E", "F", "I", "B", "UP", "ASYNC"]
 include = ["app", "tests", "sdk/src", "sdk/tests"]
 venvPath = "."
 venv = ".venv"
+extraPaths = ["sdk/tests"]
