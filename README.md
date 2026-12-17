@@ -118,6 +118,21 @@ except the admin routes, which use `X-Admin-Key`.
 | POST | `/query/stream` | Streamed answer (SSE: `sources`, `token`…, `done` or `error`) |
 | GET | `/usage` | Plan, limits, usage and cost for a period |
 
+## Python SDK
+
+A typed client (sync and async) lives in [`sdk/`](sdk/README.md):
+
+```python
+from ragbase import RagBase
+
+rb = RagBase(api_key="rb_...", base_url="http://localhost:8000")
+rb.documents.upload(collection_id, "handbook.pdf")
+print(rb.query(collection_id, "What is the PTO policy?").answer)
+```
+
+It also covers collections, document replace/delete, `wait_until_ready`, SSE streaming
+(`query_stream`), `usage()` and typed errors (`QuotaExceededError`, `RateLimitError`, …).
+
 ## Design decisions
 
 Trade-offs are written up as ADRs:
@@ -179,4 +194,5 @@ with just the API and worker containers. See [docs/deploy.md](docs/deploy.md).
 - [ ] Evals: hit rate, MRR, faithfulness, answer relevance per collection
 - [ ] Tracing of every query (retrieval / rerank / generation spans) via LLMWatch
 - [ ] Benchmarks: tenant-isolation strategies, chunking, reranker on/off, load test (p50/p95)
-- [ ] Python SDK and a usage dashboard
+- [x] Python SDK
+- [ ] Usage dashboard
