@@ -17,6 +17,7 @@ class QueryRequest(BaseModel):
 
 class ChunkOut(BaseModel):
     document_id: uuid.UUID
+    document_version: int  # lower than the document's current version = since replaced
     filename: str
     page: int | None
     chunk_index: int
@@ -27,6 +28,7 @@ class ChunkOut(BaseModel):
 class Citation(BaseModel):
     n: int  # the [n] marker used in the answer
     document_id: uuid.UUID
+    document_version: int
     filename: str
     page: int | None
     chunk_index: int
