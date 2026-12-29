@@ -126,6 +126,35 @@ async def test_replace_indexes_new_version_and_drops_old(
     assert not old_keys & set(fake_storage)  # old file deleted
 
 
+async def test_query_reports_the_version_each_source_came_from(
+    client, world, fake_graph, run_latest_job
+):
+    async def versions() -> tuple[set[int], set[int]]:
+        r = await client.post(
+            "/v1/query",
+            json={
+                "collection_id": str(world["col_a"]),
+                "query": "vacation policy",
+                "filters": {"team": "hr"},  # only the policy document
+            },
+            headers=world["a_headers"],
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        return (
+            {c["document_version"] for c in body["chunks"]},
+            {c["document_version"] for c in body["citations"]},
+        )
+
+    r = await _put(client, world, world["policy"], POLICY_V2)
+    assert r.json()["version"] == 2
+    # v2 isn't indexed yet: the answer still comes from v1 and says so.
+    assert await versions() == ({1}, {1})
+
+    await run_latest_job()
+    assert await versions() == ({2}, {2})
+
+
 async def test_replace_can_change_metadata(client, world, qdrant, run_latest_job):
     r = await _put(client, world, world["policy"], POLICY_V2, metadata='{"team": "legal"}')
     assert r.status_code == 202

@@ -58,6 +58,7 @@ def _chunks(hits: list[Hit], names: dict[uuid.UUID, str]) -> list[ChunkOut]:
     return [
         ChunkOut(
             document_id=h.document_id,
+            document_version=h.document_version,
             filename=names.get(h.document_id, "(deleted)"),
             page=h.page,
             chunk_index=h.chunk_index,
@@ -73,6 +74,7 @@ def _citations(answer: str, hits: list[Hit], names: dict[uuid.UUID, str]) -> lis
         Citation(
             n=n,
             document_id=hits[n - 1].document_id,
+            document_version=hits[n - 1].document_version,
             filename=names.get(hits[n - 1].document_id, "(deleted)"),
             page=hits[n - 1].page,
             chunk_index=hits[n - 1].chunk_index,
